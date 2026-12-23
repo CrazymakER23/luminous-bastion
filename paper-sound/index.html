@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Paper Sound</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#16152a">
+<style>
+html,body{margin:0;min-height:100%;background:#16152a;color:#16152a;font:18px/1.35 ui-rounded,"SF Pro Rounded","Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;justify-content:center;align-items:center;min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:16px max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left))}
+form{width:100%;max-width:440px;box-sizing:border-box;padding:22px 22px 18px;background:#fbf6e9;border-radius:18px;box-shadow:0 6px 0 #0b0a18}
+form[hidden]{display:none}
+h1{margin:0 0 12px;font-size:28px;line-height:1.1}
+label{display:block;margin:0 0 6px;font-weight:600}
+textarea{display:block;width:100%;box-sizing:border-box;height:72px;padding:8px 12px;resize:none;font:inherit;color:inherit;background:#fff;border:3px solid #16152a;border-radius:12px;-webkit-appearance:none;appearance:none}
+button{display:block;width:100%;height:54px;margin:12px 0 0;font:inherit;font-weight:800;font-size:20px;color:#fff;background:#c9303a;border:3px solid #16152a;border-radius:12px;-webkit-appearance:none;appearance:none;cursor:pointer}
+button:disabled{opacity:.65}
+textarea:focus-visible,button:focus-visible{outline:4px solid #f5b50f;outline-offset:2px}
+p{margin:10px 0 0;min-height:1.35em}
+#wait{color:#fbf6e9;font-weight:700}
+#wait[hidden]{display:none}
+@media (max-height:430px){body{align-items:flex-start;padding-top:10px}form{max-width:640px;padding:12px 16px 8px}h1{font-size:20px;margin-bottom:4px}.row{display:flex;gap:10px}.row textarea{height:52px;padding:10px 12px}.row button{width:130px;height:52px;margin:0}p{margin-top:6px}}
+</style>
+</head>
+<body>
+<div id="wait">Opening…</div>
+<form id="f" hidden autocomplete="off">
+<h1>Paper Sound</h1>
+<label for="c">Type the code you were sent</label>
+<div class="row"><textarea id="c" rows="2" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go"></textarea><button id="b">Open</button></div>
+<p id="m" role="status"></p>
+</form>
+<script>
+(function () {
+  'use strict';
+  var L = {"salt":"qmoGwr1uvNr5WLvxUqPvrg==","turns":2000000,"check":"fFiuoCzGGawlIHlJi0pKH7gfWs+PFuxlwA6WKpjFvD035O1uh2jeyL8JFsc=","small":"99fd6819b1450a78","whole":"808683eef40b1aeb"};
+  var KEEP = 'papersound.key', $ = function (i) { return document.getElementById(i); }, busy = false;
+  var S = window.crypto && window.crypto.subtle, utf = function (s) { return new TextEncoder().encode(s); };
+  function un64(s) { var b = atob(s), a = new Uint8Array(b.length), i; for (i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function to64(a) { var s = '', i; for (i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+  function use(raw) { return S.importKey('raw', raw, 'AES-GCM', false, ['decrypt']); }
+  function open(key, bytes, name) { return S.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: utf(name) }, key, bytes.slice(12)); }
+  function stretch(text) {
+    var t = String(text).toLowerCase().replace(/[^a-z]/g, '');
+    return S.importKey('raw', utf(t), 'PBKDF2', false, ['deriveBits']).then(function (k) {
+      return S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: un64(L.salt), iterations: L.turns }, k, 256);
+    }).then(function (b) { return new Uint8Array(b); });
+  }
+  function fits(raw) { return use(raw).then(function (k) { return open(k, un64(L.check), 'check').then(function () { return k; }, function () { return null; }); }); }
+  function load(name) { return window.fetch('d/' + name).then(function (r) { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); }); }
+  function ask(line) { busy = false; $('wait').hidden = true; $('f').hidden = false; $('b').disabled = false; $('b').textContent = 'Open'; $('m').textContent = line || ''; }
+  function start(key) {
+    var small = typeof DecompressionStream === 'function', name = small ? L.small : L.whole;
+    return load(name).then(function (b) { return open(key, b, name); }).then(function (b) {
+      return small ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text() : new TextDecoder().decode(b);
+    }).then(function (text) {
+      var cut = text.indexOf('\n'), map = JSON.parse(text.slice(0, cut)), plain = window.fetch.bind(window);
+      window.fetch = function (u, o) {
+        var n = typeof u === 'string' && Object.prototype.hasOwnProperty.call(map, u) ? map[u] : '';
+        return n ? load2(n) : plain(u, o);
+      };
+      function load2(n) { return plain('d/' + n).then(function (r) { return r.ok ? r.arrayBuffer().then(function (b) { return open(key, new Uint8Array(b), n); }).then(function (b) { return new Response(b); }) : r; }); }
+      document.open(); document.write(text.slice(cut + 1)); document.close();
+    });
+  }
+  function fail() { ask("It didn't load all the way. Check the internet and try again."); }
+  function saved() { try { var s = (window.localStorage.getItem(KEEP) || '').split(' '); return s.length === 2 ? s : null; } catch (e) { return null; } }
+  $('c').addEventListener('input', function () { if (/\n/.test(this.value)) { this.value = this.value.replace(/\s*\n\s*/g, ' ').trim(); send(); } });   // the keyboard's Go key
+  $('f').addEventListener('submit', function (e) { e.preventDefault(); send(); });
+  function send() {
+    if (busy) return;
+    var t = $('c').value; if (!/[a-z]/i.test(t)) { $('c').focus(); return; }
+    busy = true; $('b').disabled = true; $('b').textContent = 'Opening…'; $('m').textContent = ''; $('c').blur();
+    stretch(t).then(function (raw) {
+      return fits(raw).then(function (k) {
+        if (!k) { ask("That isn't the code. Check each word and try again."); return; }
+        try { window.localStorage.setItem(KEEP, L.salt + ' ' + to64(raw)); } catch (e) { }
+        return start(k);
+      });
+    }).catch(fail);
+  }
+  if (!S || !window.fetch || !window.TextDecoder) { ask("This browser can't open it. Try an up to date Safari or Chrome."); $('b').disabled = true; return; }
+  var was = saved();
+  if (!was) { ask(); return; }
+  if (was[0] !== L.salt) { ask("There's a new code now. Ask for it, then type it here."); return; }
+  var kept = null; try { kept = un64(was[1]); } catch (e) { }
+  if (!kept || kept.length !== 32) { ask(); return; }
+  fits(kept).then(function (k) { return k ? start(k) : ask(); }).catch(fail);
+})();
+</script>
+</body>
+</html>
