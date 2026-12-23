@@ -11,7 +11,10 @@ self.addEventListener('install', e => { e.waitUntil(Promise.all(URLS.map(bring))
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', e => {
   const q = e.request; if (q.method !== 'GET') return;
-  const u = q.url.split(/[?#]/)[0], k = u === HOME + 'index.html' ? HOME : u; if (!URLS.includes(k)) return;   // everything else goes its usual way
+  const u = q.url.split(/[?#]/)[0], k = u === HOME + 'index.html' ? HOME : u;
+  // the link somebody was sent (get/) is the same page under another name: always the newest one, and with no internet the one that is on the phone
+  if (u === HOME + 'get/' || u === HOME + 'get/index.html') { e.respondWith(fetch(q).then(r => r.ok ? r : Promise.reject(), () => Promise.reject()).catch(() => get(HOME).catch(() => null).then(v => v ? new Response(v.body, { headers: { 'content-type': v.type } }) : fetch(q)))); return; }
+  if (!URLS.includes(k)) return;   // everything else goes its usual way
   // what is on the phone opens at once; a fresh copy is fetched behind it, for the next time
   e.respondWith(get(k).catch(() => null).then(v => {
     if (!v) return fetch(q);
